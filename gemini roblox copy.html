@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Roblox Web Engine - Green Grass Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87ceeb; font-family: 'Segoe UI', sans-serif; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; color: white; }
+        #stats { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.8); padding: 15px; border-radius: 8px; border-bottom: 4px solid #0055ff; }
+        #hp-bar { width: 200px; height: 12px; background: #333; border: 1px solid #fff; margin-top: 5px; }
+        #hp-fill { width: 100%; height: 100%; background: #00ff00; }
+        #inventory { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: auto; }
+        .slot { width: 60px; height: 60px; background: rgba(0,0,0,0.6); border: 2px solid #fff; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #fff; }
+        .active { border-color: #ffde00; box-shadow: 0 0 10px #ffde00; }
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; background: white; border-radius: 50%; transform: translate(-50%, -50%); }
+        #music-btn { position: absolute; top: 20px; right: 20px; background: rgba(0,0,0,0.8); color: white; border: 1px solid white; padding: 10px; cursor: pointer; pointer-events: auto; }
+    </style>
+</head>
+<body>
+    <audio id="bgm" loop>
+        <source src="https://www.roblox.com/asset/?id=1034065" type="audio/mpeg">
+        <source src="https://archive.org/download/roblox_music_Great_Strategy/Great%20Strategy.mp3" type="audio/mpeg">
+    </audio>
+
+    <div id="ui">
+        <button id="music-btn" onclick="toggleMusic()">Play Classic Music</button>
+        <div id="stats">
+            <b>NOOB SURVIVOR</b>
+            <div id="hp-bar"><div id="hp-fill"></div></div>
+            <div style="font-size: 12px; margin-top: 5px;">Kills: <span id="kill-count">0</span></div>
+        </div>
+        <div id="crosshair"></div>
+        <div id="inventory">
+            <div class="slot active" id="s1">1</div>
+            <div class="slot" id="s2">2</div>
+            <div class="slot" id="s3">3</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'https://cdn.skypack.dev/three@0.132.2';
+
+        // --- Music Logic ---
+        window.toggleMusic = () => {
+            const m = document.getElementById('bgm');
+            const btn = document.getElementById('music-btn');
+            if (m.paused) { m.play(); btn.innerText = "Music: ON"; }
+            else { m.pause(); btn.innerText = "Music: OFF"; }
+        };
+
+        // --- Classic SFX ---
+        const audio = new (window.AudioContext || window.webkitAudioContext)();
+        function playSfx(f, t, d, v=0.05) {
+            const o = audio.createOscillator(); const g = audio.createGain();
+            o.type = t; o.frequency.setValueAtTime(f, audio.currentTime);
+            o.connect(g); g.connect(audio.destination);
+            g.gain.setValueAtTime(v, audio.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + d);
+            o.start(); o.stop(audio.currentTime + d);
+        }
+
+        // --- Scene & Renderer ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87ceeb); // Sky blue
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+        sun.position.set(20, 50, 20); sun.castShadow = true;
+        scene.add(sun);
+
+        // --- Green Grass Baseplate ---
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshPhongMaterial({ color: 0x2ecc71 }));
+        floor.rotation.x = -Math.PI/2; floor.receiveShadow = true;
+        scene.add(floor);
+        scene.add(new THREE.GridHelper(500, 100, 0x1e8449, 0x1e8449));
+
+        // --- Tree Generation ---
+        function createTree(x, z) {
+            const treeGroup = new THREE.Group();
+            // Trunk
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 5), new THREE.MeshPhongMaterial({color: 0x5d4037}));
+            trunk.position.y = 2.5; trunk.castShadow = true;
+            treeGroup.add(trunk);
+            // Leaves
+            const leaves = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 8), new THREE.MeshPhongMaterial({color: 0x1b5e20}));
+            leaves.position.y = 6; leaves.castShadow = true;
+            treeGroup.add(leaves);
+            
+            treeGroup.position.set(x, 0, z);
+            scene.add(treeGroup);
+        }
+        for(let i=0; i<30; i++) {
+            createTree(Math.random()*200-100, Math.random()*200-100);
+        }
+
+        // --- Character Builder ---
+        function createModel(isMonster = false) {
+            const g = new THREE.Group();
+            const yellow = new THREE.MeshPhongMaterial({ color: 0xffde00 });
+            const blue = new THREE.MeshPhongMaterial({ color: 0x0055ff });
+            const green = new THREE.MeshPhongMaterial({ color: 0x2ecc71 });
+            const red = new THREE.MeshPhongMaterial({ color: 0xff3333 });
+
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(1, 1.2, 0.5), isMonster ? red : blue);
+            torso.position.y = 1.6; torso.castShadow = true; g.add(torso);
+            torso.userData = { type: isMonster ? "monster" : "player" };
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), yellow);
+            head.position.y = 1.0; torso.add(head);
+
+            const lArm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, 0.4), yellow);
+            lArm.position.set(-0.75, 0, 0); torso.add(lArm);
+
+            const rArm = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, 0.4), yellow);
+            rArm.position.set(0.75, 0, 0); torso.add(rArm);
+
+            const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.2, 0.4), isMonster ? red : green);
+            lLeg.position.set(-0.3, -1.2, 0); torso.add(lLeg);
+
+            const rLeg = lLeg.clone(); rLeg.position.set(0.3, -1.2, 0); torso.add(rLeg);
+
+            return { g, torso, rArm, lLeg, rLeg, hp: 100 };
+        }
+
+        const player = createModel(false);
+        scene.add(player.g);
+
+        // --- Monsters ---
+        const monsters = [];
+        function spawn() {
+            const m = createModel(true);
+            m.g.position.set(Math.random()*150-75, 0, Math.random()*150-75);
+            scene.add(m.g); monsters.push(m);
+        }
+        for(let i=0; i<10; i++) spawn();
+
+        // --- Tools ---
+        const sword = new THREE.Mesh(new THREE.BoxGeometry(0.15, 1.8, 0.3), new THREE.MeshPhongMaterial({color: 0xaaaaaa}));
+        sword.position.set(0, -0.7, -0.6); sword.rotation.x = Math.PI/2;
+        const gun = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.9), new THREE.MeshPhongMaterial({color: 0x222222}));
+        gun.position.set(0, -0.3, -0.5);
+
+        let slot = 1;
+        function equip(s) {
+            slot = s;
+            player.rArm.clear();
+            document.querySelectorAll('.slot').forEach(e => e.classList.remove('active'));
+            document.getElementById('s'+s).classList.add('active');
+            if(s === 1) player.rArm.add(sword);
+            if(s === 2) player.rArm.add(gun);
+        }
+        equip(1);
+
+        // --- Actions ---
+        function use() {
+            if(slot === 1) { // SWORD
+                player.rArm.rotation.x = -1.6;
+                playSfx(400, 'triangle', 0.1);
+                monsters.forEach(m => {
+                    if(player.g.position.distanceTo(m.g.position) < 4) hit(m, 50);
+                });
+                setTimeout(() => player.rArm.rotation.x = 0, 150);
+            }
+            if(slot === 2) { // GUN
+                playSfx(900, 'square', 0.04);
+                const r = new THREE.Raycaster(); r.setFromCamera({x:0, y:0}, camera);
+                const hs = r.intersectObjects(scene.children, true);
+                for(let h of hs) {
+                    let o = h.object;
+                    while(o.parent && !o.userData.type) o = o.parent;
+                    if(o.userData.type === "monster") {
+                        const m = monsters.find(mon => mon.torso === o);
+                        if(m) { hit(m, 20); break; }
+                    }
+                }
+            }
+            if(slot === 3) { // BOMB
+                const b = new THREE.Mesh(new THREE.SphereGeometry(0.4), new THREE.MeshPhongMaterial({color: 0x000}));
+                b.position.copy(player.g.position).add(new THREE.Vector3(0, 2, -1).applyQuaternion(player.g.quaternion));
+                scene.add(b);
+                const f = new THREE.Vector3(0, 0.2, -0.5).applyQuaternion(player.g.quaternion);
+                let t = 0;
+                const i = setInterval(() => {
+                    b.position.add(f); if(b.position.y > 0.4) f.y -= 0.015; else { b.position.y=0.4; f.set(0,0,0); }
+                    b.material.color.set((t++) % 4 < 2 ? 0xff0000 : 0x000);
+                    if(t > 60) {
+                        clearInterval(i); playSfx(100, 'sawtooth', 0.6, 0.2);
+                        const e = new THREE.Mesh(new THREE.SphereGeometry(8), new THREE.MeshBasicMaterial({color:0xff6600, transparent:true, opacity:0.5}));
+                        e.position.copy(b.position); scene.add(e);
+                        monsters.forEach(m => { if(m.g.position.distanceTo(b.position) < 8) hit(m, 100); });
+                        setTimeout(() => scene.remove(e), 250); scene.remove(b);
+                    }
+                }, 30);
+            }
+        }
+
+        let kills = 0;
+        function hit(m, d) {
+            m.hp -= d; m.torso.material.emissive.set(0xffffff);
+            setTimeout(() => m.torso.material.emissive.set(0x000000), 100);
+            if(m.hp <= 0) {
+                scene.remove(m.g); monsters.splice(monsters.indexOf(m), 1);
+                kills++; document.getElementById('kill-count').innerText = kills; spawn();
+            }
+        }
+
+        // --- Loop & Controls ---
+        const keys = {}; let yaw = 0, pitch = 0, vY = 0;
+        window.onkeydown = e => { keys[e.code] = true; if(e.key >= 1 && e.key <= 3) equip(Number(e.key)); };
+        window.onkeyup = e => keys[e.code] = false;
+        window.onmousedown = () => { if(document.pointerLockElement) use(); else document.body.requestPointerLock(); };
+        window.onmousemove = e => { if(document.pointerLockElement) { yaw -= e.movementX*0.0025; pitch -= e.movementY*0.0025; pitch = Math.max(-1.2, Math.min(1.2, pitch)); } };
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const mz = (keys['KeyS']?1:0) - (keys['KeyW']?1:0);
+            const mx = (keys['KeyD']?1:0) - (keys['KeyA']?1:0);
+            if(mx || mz) {
+                player.g.rotation.y = yaw;
+                const d = new THREE.Vector3(mx, 0, mz).normalize().applyQuaternion(player.g.quaternion);
+                player.g.position.addScaledVector(d, 0.2);
+                player.lLeg.rotation.x = Math.sin(Date.now()*0.012)*0.8;
+                player.rLeg.rotation.x = -Math.sin(Date.now()*0.012)*0.8;
+            }
+            vY -= 0.012; player.g.position.y += vY;
+            if(player.g.position.y < 0) { player.g.position.y = 0; vY = 0; }
+            if(keys['Space'] && player.g.position.y === 0) vY = 0.28;
+
+            monsters.forEach(m => {
+                const d = m.g.position.distanceTo(player.g.position);
+                if(d < 30 && d > 2.2) { m.g.lookAt(player.g.position); m.g.translateZ(0.07); }
+                if(d < 2.5) {
+                    player.hp -= 0.5; document.getElementById('hp-fill').style.width = player.hp + "%";
+                    if(player.hp <= 0) { location.reload(); }
+                }
+            });
+
+            const co = new THREE.Vector3(0, 6, 14).applyAxisAngle(new THREE.Vector3(1,0,0), pitch).applyAxisAngle(new THREE.Vector3(0,1,0), yaw);
+            camera.position.copy(player.g.position).add(co);
+            camera.lookAt(player.g.position.clone().add(new THREE.Vector3(0,1.8,0)));
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
